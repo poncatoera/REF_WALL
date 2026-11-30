@@ -86,7 +86,7 @@ function zip(files) {
   for (const [name, data] of files) {
     const n = enc.encode(name);
     const crc = crc32(data);
-    if (offset + 30 + n.length + data.length > 0xfffffff0) throw new Error("too much for one backup file (over 4 GB)");
+    if (offset + 30 + n.length + data.length > 0xfffffff0) throw new Error("too much for one .zip file here (over 4 GB)");
     const h = new DataView(new ArrayBuffer(30));
     h.setUint32(0, 0x04034b50, true);
     h.setUint16(4, 20, true);
@@ -124,6 +124,12 @@ function zip(files) {
   e.setUint32(12, cdSize, true);
   e.setUint32(16, offset, true);
   return new Blob([...parts, ...central, e.buffer], { type: "application/zip" });
+}
+
+// [[path, Uint8Array], …] as a .zip Blob (File > Download all pictures and
+// videos).
+export function zipFiles(files) {
+  return zip(files);
 }
 
 // Everything saved in this browser, as a .zip Blob.

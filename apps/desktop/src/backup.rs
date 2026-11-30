@@ -19,6 +19,9 @@ pub enum Done {
     /// To the backup folder; `asked` if from the menu (else automatic).
     BackedUp { to: PathBuf, report: BackupReport, asked: bool },
     Exported { to: PathBuf, report: BackupReport },
+    /// File > Download all pictures and videos; `missing`: files the
+    /// library didn't have.
+    MediaSaved { to: PathBuf, report: BackupReport, missing: Vec<String> },
     Failed { what: String, asked: bool },
 }
 
@@ -75,6 +78,16 @@ pub fn describe(d: &Done) -> String {
             report.files
         ),
         Done::Exported { to, report } => format!("Saved the whole library ({} files, {}) as {}.\n\nUnzip it and open the folder inside with File > Open library.", report.files, mb(report.bytes), to.display()),
+        Done::MediaSaved { to, report, missing } => {
+            let mut t = format!("Saved {} pictures and videos ({}) as {}.", report.copied, mb(report.bytes), to.display());
+            if !missing.is_empty() {
+                t += &format!("\n\n{} couldn't be found in the library and were left out: {}", missing.len(), missing.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+                if missing.len() > 5 {
+                    t += ", …";
+                }
+            }
+            t
+        }
         Done::Failed { what, .. } => what.clone(),
     }
 }
@@ -113,6 +126,25 @@ impl Backups {
             let done = match Library::open(&root).and_then(|l| l.export_zip(&to)) {
                 Ok(report) => Done::Exported { to, report },
                 Err(e) => Done::Failed { what: format!("Could not export the library: {e}"), asked: true },
+            };
+            let _ = tx.send(done);
+        });
+        self.running = Some(rx);
+    }
+
+    /// Writes chosen pictures and videos of the library at `root` to one
+    /// .zip file, each at its path inside it.
+    pub fn save_media(&mut self, root: &Path, files: Vec<wall_app::DownloadFile>, to: &Path) {
+        if self.running.is_some() {
+            return;
+        }
+        let (root, to) = (root.to_owned(), to.to_owned());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let list: Vec<_> = files.into_iter().map(|f| (f.path, f.hash, f.ext)).collect();
+            let done = match Library::open(&root).and_then(|l| l.export_media_zip(&list, &to)) {
+                Ok((report, missing)) => Done::MediaSaved { to, report, missing },
+                Err(e) => Done::Failed { what: format!("Could not save the pictures and videos: {e}"), asked: true },
             };
             let _ = tx.send(done);
         });

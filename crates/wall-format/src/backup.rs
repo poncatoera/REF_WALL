@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::IoContext;
-use crate::{Error, Library, Manifest, Result};
+use crate::{ContentHash, Error, Library, Manifest, Result};
 
 /// Folders of a library that are never copied.
 const SKIP: [&str; 1] = ["cache"];
@@ -110,6 +110,40 @@ impl Library {
         }
         fs::rename(&tmp, dest).at(dest)?;
         Ok(r)
+    }
+}
+
+impl Library {
+    /// Writes chosen pictures and videos to one `.zip` at `dest` (replaced
+    /// if there): each `(path inside the zip, hash, ext)` read from the
+    /// library a file at a time. Files missing from the library are left
+    /// out and their paths handed back.
+    pub fn export_media_zip(&self, files: &[(String, ContentHash, String)], dest: &Path) -> Result<(BackupReport, Vec<String>)> {
+        let tmp = dest.with_extension("zip.part");
+        let mut r = BackupReport::default();
+        let mut missing = Vec::new();
+        let result = (|| -> io::Result<()> {
+            let mut z = ZipWriter::new(BufWriter::with_capacity(1 << 20, File::create(&tmp)?));
+            for (name, hash, ext) in files {
+                r.files += 1;
+                let from = self.media_path(hash, ext);
+                let Ok(mut f) = File::open(&from) else {
+                    missing.push(name.clone());
+                    continue;
+                };
+                let meta = f.metadata()?;
+                z.add(name, &mut f, meta.len(), meta.modified().ok())?;
+                r.copied += 1;
+                r.bytes += meta.len();
+            }
+            z.finish()?.flush()
+        })();
+        if let Err(e) = result {
+            let _ = fs::remove_file(&tmp);
+            return Err(Error::Io { path: dest.to_owned(), source: e });
+        }
+        fs::rename(&tmp, dest).at(dest)?;
+        Ok((r, missing))
     }
 }
 
@@ -485,6 +519,24 @@ mod tests {
         fs::create_dir_all(&full).unwrap();
         fs::write(full.join("holiday.jpg"), b"x").unwrap();
         assert!(lib.back_up_to(&full).is_err(), "a folder with other things in it");
+    }
+
+    #[test]
+    fn chosen_media_zip_with_their_names_and_missing_ones_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::create(dir.path().join("Refs.wall"), "Refs", 1).unwrap();
+        let a = match lib.import_bytes(b"picture one", "png").unwrap() {
+            crate::ImportOutcome::Added(h) | crate::ImportOutcome::Duplicate(h) => h,
+        };
+        let gone = ContentHash::of(b"never added");
+        let files = vec![("Home/01 Sky.png".to_owned(), a.clone(), "png".to_owned()), ("Home/02 Gone.jpg".to_owned(), gone, "jpg".to_owned())];
+        let zip = dir.path().join("Home.zip");
+        let (r, missing) = lib.export_media_zip(&files, &zip).unwrap();
+        assert_eq!((r.files, r.copied, r.bytes), (2, 1, 11));
+        assert_eq!(missing, vec!["Home/02 Gone.jpg".to_owned()]);
+        let out = dir.path().join("out");
+        let _ = unzip(&zip, &out);
+        assert_eq!(fs::read(out.join("Home/01 Sky.png")).unwrap(), b"picture one");
     }
 
     #[test]

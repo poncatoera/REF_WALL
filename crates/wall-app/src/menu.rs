@@ -35,7 +35,7 @@ fn DIM() -> [f32; 4] {
 /// Height of the menu bar in screen pixels.
 pub const BAR: f32 = 30.0;
 const ENTRY_H: f32 = 28.0;
-const DROP_W: f32 = 236.0;
+const DROP_W: f32 = 280.0;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +50,8 @@ pub enum Command {
     BackUpTo,
     ExportLibrary,
     ExportPdf,
+    DownloadBoardMedia,
+    DownloadAllMedia,
     Share,
     History,
     DeletedBoards,
@@ -133,6 +135,11 @@ pub enum ShellCommand {
     History(crate::history::HistoryAsk),
     /// Fill the screen (presenting) or go back to a window.
     Fullscreen(bool),
+    /// Save these pictures and videos as one .zip file (`name` without
+    /// ".zip"), each at its path inside it.
+    DownloadMedia { name: String, files: Vec<crate::download::DownloadFile> },
+    /// Tell the person something short (nothing to download, …).
+    Notice(String),
 }
 
 impl Command {
@@ -163,6 +170,8 @@ pub const MENUS: &[Menu] = &[
             SEP,
             ("Export board as picture…", "", Some(Command::ExportImage)),
             ("Export board as PDF, with comments…", "", Some(Command::ExportPdf)),
+            ("Download all pictures and videos…", "", Some(Command::DownloadBoardMedia)),
+            ("Download from every board…", "", Some(Command::DownloadAllMedia)),
             ("Share this board…", "", Some(Command::Share)),
             ("Version history…", "", Some(Command::History)),
             ("Deleted boards…", "", Some(Command::DeletedBoards)),

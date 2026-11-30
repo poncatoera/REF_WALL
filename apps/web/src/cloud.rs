@@ -715,6 +715,19 @@ impl Unsent {
 }
 
 /// Where this link's unsent changes are kept (not the secret itself).
+/// A picture or video of the shared library, as a Uint8Array: one added
+/// here that hasn't gone up yet, or else from the server.
+pub async fn media_file(hash: &ContentHash) -> Option<JsValue> {
+    let key = link()?;
+    if let Ok(v) = store_call(store_get(&format!("{}/media/{hash}", unsent_key(&key)))).await {
+        if v.is_object() {
+            return Some(v);
+        }
+    }
+    let r: js_sys::Array = wasm_bindgen_futures::JsFuture::from(cloud_call("GET", &format!("media/{hash}"), &key, &JsValue::NULL).ok()?).await.ok()?.into();
+    (r.get(0).as_f64() == Some(200.0)).then(|| r.get(1))
+}
+
 fn unsent_key(key: &str) -> String {
     format!("unsent/{}", &ContentHash::of(key.as_bytes()).to_string()[..24])
 }

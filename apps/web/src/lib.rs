@@ -45,6 +45,8 @@ extern "C" {
     fn store_export() -> Result<js_sys::Promise, JsValue>;
     #[wasm_bindgen(js_name = storeImportFile, catch)]
     fn store_import_file(file: &web_sys::File) -> Result<js_sys::Promise, JsValue>;
+    #[wasm_bindgen(js_name = zipFiles, catch)]
+    fn zip_files(files: &js_sys::Array) -> Result<web_sys::Blob, JsValue>;
 }
 
 #[wasm_bindgen(module = "/js/drop.js")]
@@ -327,6 +329,8 @@ fn shell_command(s: Rc<RefCell<State>>, cmd: wall_app::ShellCommand) {
                 let _ = w.open_with_url_and_target_and_features(&url, "_blank", "noopener");
             }
         }
+        wall_app::ShellCommand::DownloadMedia { name, files } => wasm_bindgen_futures::spawn_local(download_media(s.clone(), name, files)),
+        wall_app::ShellCommand::Notice(text) => notice(&text),
         wall_app::ShellCommand::ExportImage => {
             if let Err(e) = export_png(&s) {
                 web_sys::console::error_1(&e);
@@ -400,6 +404,39 @@ async fn backup(s: Rc<RefCell<State>>) {
     .await;
     if let Err(e) = result {
         web_sys::console::warn_1(&format!("wall: backup failed: {}", err_text(&e)).into());
+    }
+}
+
+/// File > Download all pictures and videos: each file from this browser's
+/// store, or from the server on a share link, into one .zip download. The
+/// bytes stay in JavaScript (never copied into the app's memory), and the
+/// zip is a Blob of parts, so the browser can keep it out of the page's heap.
+async fn download_media(s: Rc<RefCell<State>>, name: String, files: Vec<wall_app::DownloadFile>) {
+    let shared = cloud::link().is_some();
+    if s.borrow().store {
+        save(s.clone()).await;
+    }
+    notice(&format!("Getting {} pictures and videos ready…", files.len()));
+    let parts = js_sys::Array::new();
+    let mut missing = 0;
+    for f in &files {
+        let bytes = if shared { cloud::media_file(&f.hash).await } else { get(&format!("media/{}", f.hash)).await.ok().filter(|v| v.is_object()) };
+        match bytes {
+            Some(b) => {
+                parts.push(&js_sys::Array::of2(&JsValue::from_str(&f.path), &b));
+            }
+            None => missing += 1,
+        }
+    }
+    if parts.length() == 0 {
+        notice("Couldn't get any of the pictures or videos; try again when they've loaded.");
+        return;
+    }
+    let result = zip_files(&parts).and_then(|blob| download(&blob, &format!("{name}.zip")));
+    match result {
+        Ok(()) if missing > 0 => notice(&format!("Downloading {} files; {missing} couldn't be fetched and were left out.", parts.length())),
+        Ok(()) => notice(&format!("Downloading {} pictures and videos as {name}.zip", parts.length())),
+        Err(e) => notice(&format!("Couldn't make the download: {}", err_text(&e).trim_start_matches("Error: "))),
     }
 }
 
