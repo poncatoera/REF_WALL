@@ -304,6 +304,19 @@ fn pick_zip(_name: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("WALL_EXPORT_LIBRARY").map(Into::into)
 }
 
+/// File > Download all pictures and videos: where to save the .zip.
+#[cfg(any(windows, target_os = "macos"))]
+fn pick_media_zip(name: &str, count: usize) -> Option<std::path::PathBuf> {
+    let title = format!("Save {count} pictures and videos as one .zip file");
+    let p = rfd::FileDialog::new().set_title(title.as_str()).set_file_name(name).add_filter("Zip file", &["zip"]).save_file()?;
+    Some(if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) { p } else { p.with_extension("zip") })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn pick_media_zip(_name: &str, _count: usize) -> Option<std::path::PathBuf> {
+    std::env::var_os("WALL_DOWNLOAD_MEDIA").map(Into::into)
+}
+
 /// File > Import old Wall library: the old library's folder (with library.json).
 #[cfg(any(windows, target_os = "macos"))]
 fn pick_old_wall() -> Option<std::path::PathBuf> {
@@ -991,6 +1004,17 @@ impl ApplicationHandler for Shell {
                                 }
                             }
                         },
+                        wall_app::ShellCommand::DownloadMedia { name, files } => match self.app.library_root().map(|p| p.to_owned()) {
+                            None => show_error("Open a library first."),
+                            Some(_) if self.backups.busy() => show_info("A backup is already running; try again when it's done."),
+                            Some(root) => {
+                                if let Some(to) = pick_media_zip(&format!("{name}.zip"), files.len()) {
+                                    self.backups.save_media(&root, files, &to);
+                                    gfx.window.set_title(&format!("{} (saving pictures and videos…)", self.title));
+                                }
+                            }
+                        },
+                        wall_app::ShellCommand::Notice(text) => show_info(&text),
                         wall_app::ShellCommand::ExportImage => {
                             let name = format!("{}.png", self.app.board_name());
                             if let Some(path) = pick_export(&name) {

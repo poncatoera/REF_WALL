@@ -10,6 +10,7 @@ pub mod history;
 pub mod comments;
 pub mod unread;
 pub mod export;
+pub mod download;
 pub mod presence;
 pub mod together;
 pub mod doc;
@@ -48,6 +49,7 @@ pub use history::{DeletedBoard, HistoryAnswer, HistoryAsk};
 pub use presence::Peer;
 pub use video::{VideoCommand, VideoStatus};
 pub use wall_format::ContentHash;
+pub use download::DownloadFile;
 use scene::Scene;
 
 /// Pan and zoom over the infinite board.
@@ -3379,6 +3381,8 @@ impl App {
             C::BackUpTo => self.shell_commands.push(S::BackUp { choose: true }),
             C::ExportLibrary => self.shell_commands.push(S::ExportLibrary),
             C::ExportPdf => self.shell_commands.push(S::ExportPdf),
+            C::DownloadBoardMedia => self.download_media(download::Scope::Board),
+            C::DownloadAllMedia => self.download_media(download::Scope::Everything),
             C::Share => self.open_share(),
             C::WelcomeTour => self.start_welcome(welcome::Kind::Full),
             C::History => self.open_history(history::Tab::Versions),
